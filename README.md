@@ -1,6 +1,6 @@
 # DigitalStamp
 
-Batch creation of RFC 3161 timestamp tokens for files in `in`.
+Batch creation of RFC 3161 SHA-512 timestamp tokens for files in `in`.
 
 ## Setup
 
@@ -26,4 +26,3 @@ The default TSA is `http://tsa.belgium.be/connect`. It can be overridden with
 This creates an RFC 3161 timestamp token. It proves that the hash of the file
 was presented to the TSA at the reported time; it is not an author's electronic
 signature and does not identify a document signer.
-

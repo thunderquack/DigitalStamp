@@ -1,4 +1,4 @@
-"""Create RFC 3161 timestamp tokens for every file directly inside ``in``."""
+"""Create RFC 3161 SHA-512 timestamp tokens for files inside ``in``."""
 
 from __future__ import annotations
 
@@ -17,13 +17,13 @@ DEFAULT_TSA_URL = "http://tsa.belgium.be/connect"
 
 
 def build_request(data: bytes) -> tsp.TimeStampReq:
-    """Build an RFC 3161 request for the SHA-256 digest of *data*."""
+    """Build an RFC 3161 request for the SHA-512 digest of *data*."""
     return tsp.TimeStampReq(
         {
             "version": "v1",
             "message_imprint": {
-                "hash_algorithm": {"algorithm": "sha256"},
-                "hashed_message": hashlib.sha256(data).digest(),
+                "hash_algorithm": {"algorithm": "sha512"},
+                "hashed_message": hashlib.sha512(data).digest(),
             },
             "cert_req": True,
         }
