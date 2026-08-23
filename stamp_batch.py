@@ -1,55 +1,65 @@
-"""Create RFC 3161 SHA-512 timestamp tokens for files inside ``in``."""
+"""Create ASiC-S timestamp containers through the European Commission DSS SOAP API."""
 
 from __future__ import annotations
 
 import argparse
-import asyncio
-import hashlib
 import sys
 from pathlib import Path
 
-from asn1crypto import tsp
-from pyhanko.sign.timestamps import HTTPTimeStamper
+import requests
 from tqdm import tqdm
+from zeep import Client, Settings
+from zeep.exceptions import Fault, TransportError
+from zeep.transports import Transport
 
 
-DEFAULT_TSA_URL = "http://tsa.belgium.be/connect"
+DEFAULT_WSDL_URL = (
+    "https://ec.europa.eu/digital-building-blocks/DSS/webapp-demo/"
+    "services/soap/signature/multiple-documents?wsdl"
+)
+DEFAULT_DIGEST_ALGORITHM = "SHA512"
+DEFAULT_CONTAINER_FORM = "ASiC_S"
 
 
-def build_request(data: bytes) -> tsp.TimeStampReq:
-    """Build an RFC 3161 request for the SHA-512 digest of *data*."""
-    return tsp.TimeStampReq(
-        {
-            "version": "v1",
-            "message_imprint": {
-                "hash_algorithm": {"algorithm": "sha512"},
-                "hashed_message": hashlib.sha512(data).digest(),
-            },
-            "cert_req": True,
-        }
-    )
+def create_dss_client(wsdl_url: str) -> Client:
+    """Create a DSS SOAP client with bounded network timeouts."""
+    session = requests.Session()
+    transport = Transport(session=session, timeout=30, operation_timeout=120)
+    settings = Settings(strict=False, xml_huge_tree=True)
+    return Client(wsdl=wsdl_url, transport=transport, settings=settings)
 
 
-async def timestamp_file(
-    input_path: Path, output_path: Path, tsa: HTTPTimeStamper, overwrite: bool
+def timestamp_file(
+    client: Client, input_path: Path, output_path: Path, overwrite: bool
 ) -> str:
-    """Timestamp one file and return a short result label."""
+    """Timestamp one file as ASiC-S and return a result label."""
     if output_path.exists() and not overwrite:
         return "skipped"
 
-    data = input_path.read_bytes()
-    response = await tsa.async_request_tsa_response(build_request(data))
+    response = client.service.timestampDocument(
+        timestampDocumentDTO={
+            "timestampParameters": {
+                "digestAlgorithm": DEFAULT_DIGEST_ALGORITHM,
+                "timestampContainerForm": DEFAULT_CONTAINER_FORM,
+            },
+            "toTimestampDocuments": [
+                {
+                    "bytes": input_path.read_bytes(),
+                    "name": input_path.name,
+                }
+            ],
+        }
+    )
 
-    status = response["status"]["status"].native
-    if status not in ("granted", "grantedWithMods"):
-        status_text = status or "unknown"
-        raise RuntimeError(f"TSA rejected request with status {status_text}")
+    result_bytes = getattr(response, "bytes", None)
+    if not result_bytes:
+        raise RuntimeError("DSS returned an empty timestamped document")
 
-    output_path.write_bytes(response.dump())
+    output_path.write_bytes(result_bytes)
     return "success"
 
 
-async def run(args: argparse.Namespace) -> int:
+def run(args: argparse.Namespace) -> int:
     input_dir = Path(args.input_dir)
     output_dir = Path(args.output_dir)
     input_dir.mkdir(parents=True, exist_ok=True)
@@ -60,22 +70,31 @@ async def run(args: argparse.Namespace) -> int:
         print(f"No files found in {input_dir}")
         return 0
 
-    tsa = HTTPTimeStamper(args.tsa_url)
-    counts = {"success": 0, "skipped": 0, "error": 0}
+    try:
+        client = create_dss_client(args.wsdl_url)
+    except Exception as error:
+        print(f"ERROR connecting to DSS WSDL: {error}", file=sys.stderr)
+        return 1
 
-    with tqdm(files, desc="Timestamping", unit="file") as progress:
-        for input_path in progress:
-            output_path = output_dir / f"{input_path.name}.tsr"
+    counts = {"success": 0, "skipped": 0, "error": 0}
+    with tqdm(total=len(files), desc="Timestamping", unit="file") as progress:
+        for input_path in files:
+            output_path = output_dir / f"{input_path.name}.asics"
             try:
-                result = await timestamp_file(
-                    input_path, output_path, tsa, args.overwrite
+                result = timestamp_file(
+                    client, input_path, output_path, args.overwrite
                 )
                 counts[result] += 1
                 if result == "skipped":
                     progress.write(f"SKIP {input_path.name}: {output_path.name} exists")
-            except Exception as error:  # Keep processing the remaining batch.
+            except (Fault, TransportError) as error:
+                counts["error"] += 1
+                progress.write(f"ERROR {input_path.name}: DSS SOAP error: {error}")
+            except Exception as error:  # Continue processing the remaining batch.
                 counts["error"] += 1
                 progress.write(f"ERROR {input_path.name}: {error}")
+            finally:
+                progress.update(1)
 
     print(
         "Finished: "
@@ -88,27 +107,21 @@ async def run(args: argparse.Namespace) -> int:
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Create RFC 3161 timestamp tokens for files in a directory."
+        description="Create ASiC-S timestamp containers through DSS SOAP."
     )
     parser.add_argument(
-        "--input-dir",
-        default="in",
-        help="Directory containing input files (default: in)",
+        "--input-dir", default="in", help="Input directory (default: in)"
     )
     parser.add_argument(
-        "--output-dir",
-        default="out",
-        help="Directory for .tsr files (default: out)",
+        "--output-dir", default="out", help="Output directory (default: out)"
     )
     parser.add_argument(
-        "--tsa-url",
-        default=DEFAULT_TSA_URL,
-        help=f"RFC 3161 TSA URL (default: {DEFAULT_TSA_URL})",
+        "--wsdl-url",
+        default=DEFAULT_WSDL_URL,
+        help="DSS multiple-documents WSDL URL",
     )
     parser.add_argument(
-        "--overwrite",
-        action="store_true",
-        help="Replace existing .tsr files",
+        "--overwrite", action="store_true", help="Replace existing .asics files"
     )
     return parser.parse_args()
 
@@ -116,11 +129,10 @@ def parse_args() -> argparse.Namespace:
 def main() -> None:
     args = parse_args()
     try:
-        exit_code = asyncio.run(run(args))
+        raise SystemExit(run(args))
     except KeyboardInterrupt:
         print("Interrupted", file=sys.stderr)
-        exit_code = 130
-    raise SystemExit(exit_code)
+        raise SystemExit(130)
 
 
 if __name__ == "__main__":

@@ -1,6 +1,7 @@
 # DigitalStamp
 
-Batch creation of RFC 3161 SHA-512 timestamp tokens for files in `in`.
+Batch creation of ASiC-S timestamp containers through the European Commission
+DSS SOAP demonstration service.
 
 ## Setup
 
@@ -16,13 +17,17 @@ Put files directly in `in`, then run:
 .\.venv\Scripts\python.exe .\stamp_batch.py
 ```
 
-For `in\document.pdf`, the result is written to `out\document.pdf.tsr`.
-Subdirectories are ignored. Existing output files are skipped; use
-`--overwrite` to replace them.
+For `in\document.pdf`, the result is written to
+`out\document.pdf.asics`. Subdirectories are ignored. Existing output files
+are skipped; use `--overwrite` to replace them.
 
-The default TSA is `http://tsa.belgium.be/connect`. It can be overridden with
-`--tsa-url` if the service endpoint changes.
+The script uses the DSS `timestampDocument` SOAP operation with SHA-512 and
+`ASiC_S`. The other SOAP operations (`getDataToSign`, `signDocument`, and
+`extendDocument`) are not used because this workflow creates a timestamped
+container and does not create an author's electronic signature.
 
-This creates an RFC 3161 timestamp token. It proves that the hash of the file
-was presented to the TSA at the reported time; it is not an author's electronic
-signature and does not identify a document signer.
+The DSS WebApp is a demonstration service. Files are transmitted to the
+European Commission infrastructure, so do not use it with sensitive documents
+unless that transfer is acceptable. The demonstration service is not a
+production qualified trust service.
+
