@@ -40,9 +40,9 @@ async def timestamp_file(
     data = input_path.read_bytes()
     response = await tsa.async_request_tsa_response(build_request(data))
 
-    status = response["status"]["status"]
+    status = response["status"]["status"].native
     if status not in ("granted", "grantedWithMods"):
-        status_text = status.native or str(status)
+        status_text = status or "unknown"
         raise RuntimeError(f"TSA rejected request with status {status_text}")
 
     output_path.write_bytes(response.dump())
@@ -125,4 +125,3 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
-
