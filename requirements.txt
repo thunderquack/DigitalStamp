@@ -1,0 +1,4 @@
+asn1crypto>=1.5,<2
+pyhanko>=0.25,<1
+tqdm>=4.66,<5
+
