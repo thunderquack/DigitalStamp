@@ -1,7 +1,6 @@
 # DigitalStamp
 
-Batch creation of ASiC-S timestamp containers through the European Commission
-DSS SOAP demonstration service.
+Пакетное создание бельгийских RFC 3161 timestamp-ов и ASiC-S контейнеров.
 
 ## Setup
 
@@ -17,17 +16,25 @@ Put files directly in `in`, then run:
 .\.venv\Scripts\python.exe .\stamp_batch.py
 ```
 
-For `in\document.pdf`, the result is written to
-`out\document.pdf.asics`. Subdirectories are ignored. Existing output files
-are skipped; use `--overwrite` to replace them.
+For `in\document.pdf` the script creates:
 
-The script uses the DSS `timestampDocument` SOAP operation with SHA-512 and
-`ASiC_S`. The other SOAP operations (`getDataToSign`, `signDocument`, and
-`extendDocument`) are not used because this workflow creates a timestamped
-container and does not create an author's electronic signature.
+- `out\document.pdf.tsr` — RFC 3161 `TimeStampResp` from `tsa.belgium.be`;
+- `out\document.pdf.asics` — ASiC-S containing the original file and
+  `META-INF/timestamp.tst`.
 
-The DSS WebApp is a demonstration service. Files are transmitted to the
-European Commission infrastructure, so do not use it with sensitive documents
-unless that transfer is acceptable. The demonstration service is not a
-production qualified trust service.
+The digest algorithm is SHA-512. Files are processed in batches and progress is
+shown with `tqdm`. Existing `.tsr` files are reused, so the TSA is not called
+again. Existing `.asics` files are skipped together with a reused `.tsr`.
+Use `--overwrite` to request a new timestamp and recreate both outputs.
 
+Each timestamp is checked locally: the TSA response, CMS signature and
+SHA-512 imprint are verified. To anchor the certificate chain, pass a PEM
+file containing the official Belgian timestamp CA root:
+
+```powershell
+.\.venv\Scripts\python.exe .\stamp_batch.py --tsa-chain certs\belgium_timestamp_chain.pem
+```
+
+Without that file the embedded chain is still checked, but the output clearly
+reports that an external trust root was not configured. The script does not
+use the European Commission DSS SOAP validation service.
